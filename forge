@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+
+command -v dune >/dev/null || exec nix develop --command "$0" "$@"
+
+usage() {
+  echo "usage: forge run <day> [part] [input] | forge test <day>" >&2
+  exit 2
+}
+
+[[ $# -ge 2 ]] || usage
+cmd=$1
+day=$(printf 'day-%02d' "$((10#$2))")
+[[ -d $day ]] || { echo "forge: no $day/" >&2; exit 1; }
+
+lang_dirs=("$day"/*/main.ml)
+[[ -e ${lang_dirs[0]} ]] || { echo "forge: no language in $day/ (expected $day/<lang>/main.ml)" >&2; exit 1; }
+lang_dir=$(dirname "${lang_dirs[0]}")
+exe=_build/default/$lang_dir/main.exe
+dune build "./$lang_dir/main.exe"
+
+program_for() {
+  local progs=("$day"/part"$1".*)
+  [[ -e ${progs[0]} ]] || { echo "forge: no $day/part$1.*" >&2; exit 1; }
+  echo "${progs[0]}"
+}
+
+case $cmd in
+  run)
+    part=${3:-1}
+    exec "$exe" "$day/${4:-input.txt}" "$(program_for "$part")"
+    ;;
+  test)
+    status=0
+    for expected in "$day"/example.part*.expected; do
+      [[ -e $expected ]] || { echo "forge: no $day/example.part*.expected" >&2; exit 1; }
+      part=${expected#"$day"/example.part}
+      part=${part%.expected}
+      actual=$("$exe" "$day/example.txt" "$(program_for "$part")")
+      if [[ $actual == "$(cat "$expected")" ]]; then
+        echo "part $part ok    $actual"
+      else
+        echo "part $part FAIL  got $actual, want $(cat "$expected")"
+        status=1
+      fi
+    done
+    exit $status
+    ;;
+  *) usage ;;
+esac
