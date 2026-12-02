@@ -22,6 +22,8 @@
             findlib
             ocaml-lsp
             pkgs.ocamlformat
+            pkgs.asciinema
+            pkgs.asciinema-agg
           ];
         };
       });

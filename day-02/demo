@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+self=$here/demo
+wheel=roygbv
+start=r
+origin=${wheel%%"$start"*}
+cols=44
+rows=20
+beat=0.22
+
+odometer() {
+  local laps row spoke
+  read -r laps row spoke < <(tmux -S "$1/demo.sock" display -p -t "$(cat "$1/track.id")" '#{history_size} #{cursor_y} #{cursor_x}')
+  local km=$(( (laps + row) * ${#wheel} + spoke - 1 - ${#origin} ))
+  echo $(( km < 0 ? 0 : km ))
+}
+
+case ${1-} in
+  play)
+    stty -oxtabs 2>/dev/null || stty tab0
+    perl -e '$/ = "\001"; $| = 1; while (<STDIN>) { chomp; print; select(undef, undef, undef, $ARGV[0]) }' "$3" < "$2"
+    exit
+    ;;
+  dial)
+    work=$2
+    printf '\033[?25l'
+    while :; do
+      [[ -e $work/track.id ]] || { sleep 0.05; continue; }
+      printf '\033[H\n \033[1mday 2 \033[2m· part %s\033[0m\n\n \033[2mcomputer\033[0m\n tmux tab stops\n\n \033[2mdoing\033[0m\n %-12s\n\n \033[2modometer\033[0m\n \033[1m%-6s\033[0m\n' \
+        "$3" "$(cat "$work/phase" 2>/dev/null)" "$(odometer "$work" 2>/dev/null)"
+      sleep 0.05
+    done
+    ;;
+  conduct)
+    work=$2 part=$3
+    t() { tmux -S "$work/demo.sock" "$@"; }
+    tape() {
+      awk -v mode="$1" -v wheel="$wheel" -v start="$start" -v beat=$'\001' -f "$here/tape.awk" "$work/program" > "$work/$1.tape"
+    }
+    sleep 0.8
+    width=$(t display -p -t "$(cat "$work/track.id")" '#{pane_width}')
+    (( width == ${#wheel} + 2 )) || { echo "track is $width wide" > "$work/answer"; t kill-server; exit 1; }
+    if [[ $part == 2 ]]; then
+      echo sorting > "$work/phase"
+      tape sort
+      t select-pane -t "$(cat "$work/sort.id")"
+      t respawn-pane -k -t "$(cat "$work/sort.id")" "'$self' play '$work/sort.tape' $beat; tmux -S '$work/demo.sock' wait-for -S sorted; sleep 86400"
+      t wait-for sorted
+      t capture-pane -p -t "$(cat "$work/sort.id")" -S 0 -E $(( ${#wheel} - 1 )) | tr -d ' \n' > "$work/program"
+      sleep 0.6
+    fi
+    echo driving > "$work/phase"
+    tape track
+    t select-pane -t "$(cat "$work/track.id")"
+    t respawn-pane -k -t "$(cat "$work/track.id")" "'$self' play '$work/track.tape' $beat; tmux -S '$work/demo.sock' wait-for -S driven; sleep 86400"
+    t wait-for driven
+    echo arrived > "$work/phase"
+    odometer "$work" > "$work/answer"
+    sleep 3
+    t kill-server
+    ;;
+  stage)
+    work=$2 part=$3
+    unset TMUX
+    t() { tmux -S "$work/demo.sock" "$@"; }
+    printf '%s\n' 'set -g history-limit 100000' 'set -g status off' 'set -g pane-border-style fg=colour238' \
+      'set -g pane-active-border-style fg=colour238' > "$work/demo.conf"
+    dial=$(tmux -S "$work/demo.sock" -f "$work/demo.conf" new-session -d -s demo -x $cols -y $rows -P -F '#{pane_id}' \
+      "'$self' dial '$work' $part")
+    t split-window -h -b -l $(( ${#wheel} + 2 )) -t "$dial" -P -F '#{pane_id}' 'sleep 86400' > "$work/track.id"
+    if [[ $part == 2 ]]; then
+      t split-window -h -b -t "$(cat "$work/track.id")" -P -F '#{pane_id}' 'sleep 86400' > "$work/sort.id"
+      t resize-pane -t "$(cat "$work/sort.id")" -x 14
+    fi
+    t resize-pane -t "$(cat "$work/track.id")" -x $(( ${#wheel} + 2 ))
+    "$self" conduct "$work" "$part" &
+    TERM=xterm-256color t attach -t demo
+    ;;
+  *)
+    input=${1:-$here/demo.txt}
+    part=${2:-2}
+    work=$(mktemp -d)
+    trap 'tmux -S "$work/demo.sock" kill-server 2>/dev/null || true; rm -rf "$work"' EXIT
+    tr -d ' \t\r\n' < "$input" > "$work/program"
+    asciinema rec --headless --quiet --overwrite --window-size "${cols}x${rows}" \
+      --title "aoc 2026 day 2: tmux tab stops" -c "'$self' stage '$work' $part" "$here/demo.cast"
+    perl -i -pe 'if ($. == 1) { s/,"command":"[^"]*"//; s/,"env":\{[^}]*\}// }' "$here/demo.cast"
+    agg --font-size 22 --last-frame-duration 3 "$here/demo.cast" "$here/demo.gif"
+    expected=$("$here/run" "$input" "$part")
+    shown=$(cat "$work/answer")
+    [[ $shown == "$expected" ]] || { echo "demo showed $shown but run says $expected" >&2; exit 1; }
+    echo "demo.cast + demo.gif: odometer $shown"
+    ;;
+esac

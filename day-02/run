@@ -3,11 +3,16 @@ set -euo pipefail
 
 input=$1
 part=${2:-1}
+here=$(cd "$(dirname "$0")" && pwd)
 wheel=roygbv
 start=r
 
 work=$(mktemp -d)
 trap 'for s in "$work"/*.sock; do tmux -S "$s" kill-server 2>/dev/null || true; done; rm -rf "$work"' EXIT
+
+tape() {
+  awk -v mode="$1" -v wheel="$wheel" -v start="$start" -f "$here/tape.awk" "$work/program" > "$work/$1.tape"
+}
 
 boot() {
   local name=$1 width=$2 height=$3 history=$4
@@ -25,51 +30,16 @@ tr -d ' \t\r\n' < "$input" > "$work/program"
 steps=$(wc -c < "$work/program" | tr -d ' ')
 
 if [[ $part == 2 ]]; then
-  awk -v wheel="$wheel" -v start="$start" '
-    BEGIN {
-      n = length(wheel)
-      s = index(wheel, start)
-      for (i = 1; i <= n; i++) {
-        c = substr(wheel, i, 1)
-        reach = (i - s - 1 + 2 * n) % n + 1
-        row[c] = n + 1 - reach
-      }
-      printf "\033[4h"
-      RS = "\001"
-    }
-    {
-      for (i = 1; i <= length($0); i++) {
-        c = substr($0, i, 1)
-        if (!(c in row)) { printf "not on the wheel: %s at %d\n", c, i > "/dev/stderr"; exit 1 }
-        printf "\033[%d;1H%s", row[c], c
-      }
-    }
-  ' "$work/program" > "$work/sort.tape"
+  tape sort
   boot sort 10000 "${#wheel}" 0
   ask sort capture-pane -p -S 0 -E $(( ${#wheel} - 1 )) | tr -d ' \n' > "$work/program"
   sorted=$(wc -c < "$work/program" | tr -d ' ')
   (( sorted == steps )) || { echo "the sorter dropped $(( steps - sorted )) instructions" >&2; exit 1; }
 fi
 
-awk -v wheel="$wheel" -v start="$start" '
-  BEGIN {
-    n = length(wheel)
-    for (i = 1; i <= n; i++) {
-      c = substr(wheel, i, 1)
-      macro[c] = sprintf("\0337\033[3g\033[%dG\033H\0338\t%s%s\033[%dG", i + 1, c, c, i + 1)
-    }
-    printf "\033[%dG", index(wheel, start) + 1
-    RS = "\001"
-  }
-  {
-    for (i = 1; i <= length($0); i++) {
-      c = substr($0, i, 1)
-      if (!(c in macro)) { printf "not on the wheel: %s at %d\n", c, i > "/dev/stderr"; exit 1 }
-      printf "%s", macro[c]
-    }
-  }
-' "$work/program" > "$work/track.tape"
+tape track
 boot track $(( ${#wheel} + 2 )) 1 $(( steps + 16 ))
 
-read -r laps spoke < <(ask track display -p '#{history_size} #{cursor_x}')
-echo $(( laps * ${#wheel} + spoke - 1 - $(awk -v w="$wheel" -v s="$start" 'BEGIN { print index(w, s) - 1 }') ))
+read -r laps row spoke < <(ask track display -p '#{history_size} #{cursor_y} #{cursor_x}')
+origin=${wheel%%"$start"*}
+echo $(( (laps + row) * ${#wheel} + spoke - 1 - ${#origin} ))

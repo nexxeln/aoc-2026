@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 command -v dune >/dev/null || exec nix develop --command "$0" "$@"
 
 usage() {
-  echo "usage: forge run <day> [part] [input] | forge test <day>" >&2
+  echo "usage: forge run <day> [part] [input] | forge test <day> | forge demo <day> [input] [part]" >&2
   exit 2
 }
 
@@ -17,6 +17,10 @@ day=$(printf 'day-%02d' "$((10#$2))")
 case $cmd in
   run)
     exec "$day/run" "$day/${4:-input.txt}" "${3:-1}"
+    ;;
+  demo)
+    [[ -x $day/demo ]] || { echo "forge: no $day/demo" >&2; exit 1; }
+    exec "$day/demo" "${@:3}"
     ;;
   test)
     status=0
