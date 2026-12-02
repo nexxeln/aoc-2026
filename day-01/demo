@@ -4,70 +4,63 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 source "$here/song.sh"
 
-input=${1:-$here/example.txt}
 font=${DEMO_FONT:-/System/Library/Fonts/Menlo.ttc}
-width=720
-height=420
+octaves=3
+fold_hold=2
+final_hold=5
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-compose "$input" "$work/song.wav"
+awk -v k=$(( 1 << octaves )) 'NF { print $1 * k }' "${1:-$here/example.txt}" > "$work/input"
+compose "$work/input" "$work/song.wav"
 fold "$work/song.wav" "$work"
 folds=$(folds "$work/song.wav")
-lone=$(spectrum "$work/tuning.wav" | sort -k2,2gr | awk 'NR == 1 { print $2 }')
+notes=$(( $(soxi -s "$work/song.wav") / rate ))
+
 loud=$(loudest "$work" 3 | paste -sd " " -)
 faint=$(faintest "$work" 3 | paste -sd " " -)
 part1=$(multiply "$work" $loud)
 part2=$(multiply "$work" $faint)
-spectrum "$work/chord.wav" | awk -v lone="$lone" '$2 > lone / 4 { print $1 }' | sort -n > "$work/ids"
+[[ $part1 == "$("$here/run" "$work/input" 1)" && $part2 == "$("$here/run" "$work/input" 2)" ]] ||
+  { echo "the demo disagrees with run" >&2; exit 1; }
 
-frame() {
-  local stage=$1 out=$2 caption=$3 final=${4:-}
-  spectrum "$work/chord-$stage.wav" > "$work/now"
-  local filters
-  filters=$(awk -v lone="$lone" -v w="$width" -v h="$height" -v font="$font" -v caption="$caption" \
-    -v final="$final" -v loud="$loud" -v faint="$faint" -v part1="$part1" -v part2="$part2" -v top="$(spectrum "$work/chord.wav" | sort -k2,2gr | awk 'NR == 1 { print $2 }')" '
-    function times(s) { gsub(" ", " × ", s); return s }
-    function text(s, x, y, size, color) {
-      return sprintf(",drawtext=fontfile=%s:text=\x27%s\x27:x=%d:y=%d:fontsize=%d:fontcolor=%s", font, s, x, y, size, color)
-    }
-    FILENAME == ARGV[1] { power[$1] = $2; next }
-    { ids[++n] = $1 }
-    END {
-      split(loud, l, " "); for (i in l) hot[l[i]] = 1
-      split(faint, f, " "); for (i in f) cold[f[i]] = 1
-      base = h - 90; unit = (h - 210) / sqrt(top / lone); slot = (w - 80) / n; bar = slot * 0.6
-      out = sprintf("drawbox=x=40:y=%d:w=%d:h=1:color=0x45475a:t=fill", base, w - 80)
-      for (i = 1; i <= n; i++) {
-        id = ids[i]; count = sqrt(power[id] / lone)
-        color = "0xcdd6f4"
-        if (final && (id in hot)) color = "0xfab387"
-        if (final && (id in cold)) color = "0x89b4fa"
-        x = 40 + (i - 1) * slot + (slot - bar) / 2
-        if (count > 0.05) out = out sprintf(",drawbox=x=%d:y=%d:w=%d:h=%d:color=%s:t=fill", x, base - count * unit, bar, count * unit, color)
-        if (n <= 40) out = out text(id, x + bar / 2 - 12, base + 10, 16, "0x9399b2")
-      }
-      out = out text("day 1 · every id is a note", 40, 28, 22, "0xcdd6f4") text(caption, 40, 62, 16, "0x9399b2")
-      if (final) out = out text("loudest   " times(loud) " = " part1 " samples", 40, h - 52, 16, "0xfab387") \
-        text("faintest  " times(faint) " = " part2 " samples", 40, h - 28, 16, "0x89b4fa")
-      print out
-    }' "$work/now" "$work/ids")
-  ffmpeg -loglevel error -y -f lavfi -i "color=c=0x1e1e2e:s=${width}x${height}:d=1" -vf "$filters" -frames:v 1 "$out"
-}
+low=$(sort -n "$work/input" | awk 'NR == 1 { print $1 - 60 }')
+high=$(sort -n "$work/input" | awk 'END { print $1 + 60 }')
 
-: > "$work/frames"
+sox "$work/song.wav" "$work/part-a.wav" norm -3
+parts=("$work/part-a.wav")
+captions=("0 $notes the puzzle example three octaves up · one second of tone per id")
+t=$notes
 for (( i = 0; i <= folds; i++ )); do
-  frame "$i" "$work/frame-$i.png" "fold $i of $folds · first $(( 1 << i )) notes stacked into one second"
-  printf "file '%s'\nduration 1.1\n" "$work/frame-$i.png" >> "$work/frames"
+  hold=$fold_hold
+  (( i == folds )) && hold=$final_hold
+  sox "$work/chord-$i.wav" "$work/part-$i.wav" repeat $(( hold - 1 )) norm -3
+  parts+=("$work/part-$i.wav")
+  if (( i == folds )); then
+    captions+=("$t $(( t + hold )) fold $i of $folds · the whole song as one chord")
+  else
+    captions+=("$t $(( t + hold )) fold $i of $folds · the first $(( 1 << i )) notes stacked into one second")
+  fi
+  t=$(( t + hold ))
 done
-frame "$folds" "$work/final.png" "fold $folds of $folds · the whole song as one chord" final
-printf "file '%s'\nduration 4\nfile '%s'\n" "$work/final.png" "$work/final.png" >> "$work/frames"
+sox "${parts[@]}" "$work/track.wav"
+sox "$work/track.wav" -r 44100 "$work/listen.wav"
 
-ffmpeg -loglevel error -y -f concat -safe 0 -i "$work/frames" \
-  -vf "fps=10,split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none" "$here/demo.gif"
+times() { echo "$1" | sed 's/ / × /g'; }
+filters="showspectrum=s=1280x600:slide=scroll:mode=combined:color=magma:scale=lin:gain=0.35:fscale=lin"
+filters+=":win_func=hann:overlap=0.97:start=$low:stop=$high:legend=1:fps=30,pad=iw:ih+110:0:0:black"
+for caption in "${captions[@]}"; do
+  read -r from to text <<< "$caption"
+  filters+=",drawtext=fontfile=$font:text='$text':x=40:y=18:fontsize=24:fontcolor=white:enable='between(t,$from,$to)'"
+done
+end=$(( t - final_hold ))
+filters+=",drawtext=fontfile=$font:text='loudest   $(times "$loud") = $part1 samples':x=40:y=h-90:fontsize=26:fontcolor=0xfab387:enable='gte(t,$end)'"
+filters+=",drawtext=fontfile=$font:text='faintest  $(times "$faint") = $part2 samples':x=40:y=h-50:fontsize=26:fontcolor=0x89b4fa:enable='gte(t,$end)'"
 
-expected1=$("$here/run" "$input" 1)
-expected2=$("$here/run" "$input" 2)
-[[ $part1 == "$expected1" && $part2 == "$expected2" ]] || { echo "demo shows $part1 / $part2, run says $expected1 / $expected2" >&2; exit 1; }
-echo "demo.gif: $part1 / $part2"
+ffmpeg -loglevel error -y -i "$work/track.wav" -i "$work/listen.wav" -filter_complex "[0:a]$filters[v]" -map "[v]" -map 1:a \
+  -c:v libx264 -pix_fmt yuv420p -crf 20 -c:a aac -b:a 160k -shortest "$here/demo.mp4"
+ffmpeg -loglevel error -y -i "$work/track.wav" -lavfi \
+  "showspectrumpic=s=1280x480:mode=combined:color=magma:scale=lin:gain=0.35:fscale=lin:win_func=hann:start=$low:stop=$high:legend=1" \
+  "$here/spectrogram.png"
+echo "demo.mp4 + spectrogram.png: $part1 / $part2"
