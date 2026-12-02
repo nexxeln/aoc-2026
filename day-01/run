@@ -1,5 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
-dune build ./day-01/tally/main.exe
-exec ./_build/default/day-01/tally/main.exe "$1" "day-01/part$2.tally"
+
+input=$1
+part=${2:-1}
+here=$(cd "$(dirname "$0")" && pwd)
+source "$here/song.sh"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+compose "$input" "$work/song.wav"
+fold "$work/song.wav" "$work"
+
+case $part in
+  1) ids=$(loudest "$work" 3) ;;
+  2) ids=$(faintest "$work" 3) ;;
+  *) echo "no part $part" >&2; exit 2 ;;
+esac
+
+multiply "$work" $ids

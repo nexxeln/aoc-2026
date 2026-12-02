@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-command -v dune >/dev/null || exec nix develop --command "$0" "$@"
+[[ -n ${IN_NIX_SHELL-} ]] || exec nix develop --command "$0" "$@"
 
 usage() {
   echo "usage: forge run <day> [part] [input] | forge test <day> | forge demo <day> [input] [part]" >&2

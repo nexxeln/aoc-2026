@@ -15,15 +15,12 @@
     {
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
-          packages = with pkgs.ocamlPackages; [
-            ocaml
-            dune_3
-            menhir
-            findlib
-            ocaml-lsp
-            pkgs.ocamlformat
-            pkgs.asciinema
-            pkgs.asciinema-agg
+          packages = with pkgs; [
+            tmux
+            sox
+            ffmpeg
+            asciinema
+            asciinema-agg
           ];
         };
       });

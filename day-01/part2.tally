@@ -1,1 +1,0 @@
-rank by count asc | take 3 | fold * of key
