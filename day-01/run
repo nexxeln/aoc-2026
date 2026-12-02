@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dune build ./day-01/tally/main.exe
+exec ./_build/default/day-01/tally/main.exe "$1" "day-01/part$2.tally"

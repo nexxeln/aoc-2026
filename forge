@@ -12,24 +12,11 @@ usage() {
 [[ $# -ge 2 ]] || usage
 cmd=$1
 day=$(printf 'day-%02d' "$((10#$2))")
-[[ -d $day ]] || { echo "forge: no $day/" >&2; exit 1; }
-
-lang_dirs=("$day"/*/main.ml)
-[[ -e ${lang_dirs[0]} ]] || { echo "forge: no language in $day/ (expected $day/<lang>/main.ml)" >&2; exit 1; }
-lang_dir=$(dirname "${lang_dirs[0]}")
-exe=_build/default/$lang_dir/main.exe
-dune build "./$lang_dir/main.exe"
-
-program_for() {
-  local progs=("$day"/part"$1".*)
-  [[ -e ${progs[0]} ]] || { echo "forge: no $day/part$1.*" >&2; exit 1; }
-  echo "${progs[0]}"
-}
+[[ -x $day/run ]] || { echo "forge: no $day/run" >&2; exit 1; }
 
 case $cmd in
   run)
-    part=${3:-1}
-    exec "$exe" "$day/${4:-input.txt}" "$(program_for "$part")"
+    exec "$day/run" "$day/${4:-input.txt}" "${3:-1}"
     ;;
   test)
     status=0
@@ -37,7 +24,9 @@ case $cmd in
       [[ -e $expected ]] || { echo "forge: no $day/example.part*.expected" >&2; exit 1; }
       part=${expected#"$day"/example.part}
       part=${part%.expected}
-      actual=$("$exe" "$day/example.txt" "$(program_for "$part")")
+      example=$day/example.part$part.txt
+      [[ -e $example ]] || example=$day/example.txt
+      actual=$("$day/run" "$example" "$part")
       if [[ $actual == "$(cat "$expected")" ]]; then
         echo "part $part ok    $actual"
       else
