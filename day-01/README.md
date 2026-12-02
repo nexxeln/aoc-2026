@@ -1,8 +1,8 @@
 # day 1: dusty shed
 
-<a href="demo.mp4"><img src="spectrogram.png" width="720" alt="spectrogram of the example song, one line per note, then the folded chords where brighter lines mean more copies of an id"></a>
+https://github.com/user-attachments/assets/e176136d-6d13-4e6f-9ab4-48969dc8e4c5
 
-[watch it with sound](demo.mp4)
+<img src="spectrogram.png" width="720" alt="spectrogram of the example song, one line per note, then the folded chords where brighter lines mean more copies of an id">
 
 the puzzle wants the most and least frequent ids, so this solution reads "frequent" literally. every id sits between 100 and 999, which is a range you can hear in hz. `run` turns the input into a song with one second of pure tone per id, at that id's pitch, and never counts anything itself.
 
