@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+source "$here/film.sh"
+
+input=${1:-$here/example.part2.txt}
+part=${2:-2}
+font=${DEMO_FONT:-/System/Library/Fonts/Menlo.ttc}
+zoom=32
+beat=1.1
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+film "$input" "$work/before.mp4" "$part" yuv444p
+film "$input" "$work/after.mp4" "$part"
+total=$(squares "$work/after.mp4")
+[[ $total == "$("$here/run" "$input" "$part")" ]] || { echo "the demo disagrees with run" >&2; exit 1; }
+
+n=$(awk 'NF { rows++; cols = length($0) } END { print (rows > cols ? rows : cols) }' "$input")
+side=$(( 2 * (n - 1) ))
+block=$(( side * side / 4 ))
+ffmpeg -loglevel error -i "$work/after.mp4" -vf extractplanes=u -f rawvideo -pix_fmt gray - > "$work/color.raw"
+cut=$(printf '%03o' $(( (4 * tree_u + 3 * tree_u + ground_u) / 8 )))
+frames=$(( $(wc -c < "$work/color.raw") / block ))
+
+text() { echo ",drawtext=fontfile=$font:text='$1':x=$2:y=$3:fontsize=$4:fontcolor=$5${6:+:enable='$6'}"; }
+labels=$(text "before  4\\:4\\:4  color per pixel" 24 22 18 0xcdd6f4)
+labels+=$(text "after  4\\:2\\:0  color per 2x2 block" $(( side * zoom + 72 )) 22 18 0xcdd6f4)
+running=0
+for (( i = 0; i < frames; i++ )); do
+  found=$(dd if="$work/color.raw" bs=$block skip=$i count=1 2>/dev/null | LC_ALL=C tr -dc "\\000-\\$cut" | wc -c | tr -d ' ')
+  running=$(( running + found ))
+  if [[ $part == 1 ]]; then shape="side $(( i + 1 ))"; else
+    s=$(awk -v n=$i 'BEGIN { print int((1 + sqrt(1 + 8 * n)) / 2) }'); b=$(( i - s * (s - 1) / 2 )); shape="edge ($(( s - b )), $b)"
+  fi
+  labels+=$(text "$shape   still green $found   total $running" 24 $(( side * zoom + 84 )) 22 0xa6e3a1 "eq(n,$i)")
+done
+
+ffmpeg -loglevel error -y -r "1/$beat" -i "$work/before.mp4" -r "1/$beat" -i "$work/after.mp4" -filter_complex "
+  [0]scale=iw*$zoom:ih*$zoom:flags=neighbor,format=rgb24,pad=iw+24:ih+136:24:68:0x1e1e2e[l];
+  [1]scale=iw*$zoom:ih*$zoom:flags=neighbor,format=rgb24,pad=iw+48:ih+136:24:68:0x1e1e2e[r];
+  [l][r]hstack$labels,split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none" \
+  -final_delay 300 "$here/demo.gif"
+echo "demo.gif: $total squares"
