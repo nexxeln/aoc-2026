@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+input=${1:-$here/example.part2.txt}
+part=${2:-2}
+
+asciinema rec --headless --quiet --overwrite --window-size 40x16 \
+  --title "aoc 2026 day 4: the printer is an infinite list" \
+  -c "swipl '$here/printer.pl' '$input' $part show" "$here/demo.cast"
+perl -i -pe 'if ($. == 1) { s/,"command":"[^"]*"//; s/,"env":\{[^}]*\}// }' "$here/demo.cast"
+agg --font-size 22 --last-frame-duration 3 "$here/demo.cast" "$here/demo.gif"
+rm "$here/demo.cast"
+echo "demo.gif: $("$here/run" "$input" "$part") instructions"

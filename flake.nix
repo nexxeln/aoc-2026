@@ -21,6 +21,7 @@
             ffmpeg
             asciinema
             asciinema-agg
+            swi-prolog
           ];
         };
       });
